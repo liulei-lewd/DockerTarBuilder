@@ -6,7 +6,7 @@ on:
       docker_images:
         description: '请填写docker镜像名称 多个用英文逗号分开'
         required: true
-        default: 'alpine:latest,ubuntu:latest'
+        default: 'dushixiang/next-terminal:v3.11.1'
 
 jobs:
   pull_and_package:
@@ -16,7 +16,6 @@ jobs:
     - name: Checkout repository
       uses: actions/checkout@v4
 
-    # ✅ 新增：清理 runner 上残留的镜像/缓存，避免 digest 损坏导致拉取失败
     - name: Clean Docker cache
       run: |
         docker system prune -a -f
@@ -28,23 +27,20 @@ jobs:
         images="${{ github.event.inputs.docker_images }}"
         IFS=',' read -r -a image_array <<< "$images"
         for image in "${image_array[@]}"; do
-          image="$(echo "$image" | xargs)"   # 去掉前后空格
+          image="$(echo "$image" | xargs)"
           echo "===== Pulling $image ====="
 
-          # ✅ 先检查该镜像是否支持 arm64，不支持就直接报错，避免拉到一半失败
-          if ! docker buildx imagetools inspect "$image" | grep -qi 'platform: linux/arm64'; then
-            echo "::error::$image 不支持 linux/arm64 架构"
-            exit 1
-          fi
+          # 仅打印架构信息用于排查，不做阻断判断
+          echo "--- manifest info ---"
+          docker buildx imagetools inspect "$image" || true
 
-          # ✅ 带重试的拉取，失败后清理再重试一次
+          # 直接拉取，失败则清理后重试一次
           if ! docker pull "$image" --platform "linux/arm64"; then
             echo "首次拉取失败，清理后重试..."
             docker system prune -a -f
             docker pull "$image" --platform "linux/arm64"
           fi
 
-          # 文件名里的 / 和 : 都替换掉，避免生成非法文件名
           fname="$(echo "$image" | sed 's|/|_|g; s|:|_|g')"
           docker save "$image" -o "${fname}-arm64.tar"
         done
